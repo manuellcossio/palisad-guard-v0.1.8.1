@@ -97,6 +97,7 @@ make loadtest   # p50/p99 vs local agent
 | [docs/API.md](docs/API.md) | API reference |
 | [docs/OPERATIONS.md](docs/OPERATIONS.md) | Runbook |
 | [docs/DEVELOPER_GUIDE.md](docs/DEVELOPER_GUIDE.md) | Integration |
+| [docs/CI.md](docs/CI.md) | GitHub Actions template |
 
 ## License
 
