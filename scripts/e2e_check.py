@@ -3,20 +3,31 @@
 from __future__ import annotations
 import json, time, urllib.request, urllib.error, sys
 
+import os
+
 AGENT = "http://127.0.0.1:9090"
 API = "http://127.0.0.1:8080"
+MESH = "http://127.0.0.1:8081"
+DATA_DIR = os.environ.get("PALISAD_DATA_DIR", "data")
 passed = failed = 0
 
-def post(url, body):
+def post(url, body, headers=None):
+    hdrs = {"Content-Type": "application/json"}
+    if headers:
+        hdrs.update(headers)
     req = urllib.request.Request(
         url, data=json.dumps(body).encode(),
-        headers={"Content-Type": "application/json"}, method="POST",
+        headers=hdrs, method="POST",
     )
     try:
         with urllib.request.urlopen(req, timeout=5) as r:
             return r.status, json.loads(r.read())
     except urllib.error.HTTPError as e:
-        return e.code, json.loads(e.read())
+        raw = e.read()
+        try:
+            return e.code, json.loads(raw)
+        except Exception:
+            return e.code, {"raw": raw.decode(errors="replace")}
 
 def get(url):
     with urllib.request.urlopen(url, timeout=5) as r:
@@ -87,7 +98,7 @@ def main():
     check("audit chain ok", code == 200 and d.get("ok") is True, d)
 
     code, d = get(f"{API}/health")
-    check("api health", code == 200 and d.get("version") == "0.1.8.1")
+    check("api health", code == 200 and d.get("version") == "0.2.0")
     code, d = get(f"{API}/api/v1/fleet/summary")
     check("fleet", code == 200 and "agents" in d)
 
@@ -95,8 +106,48 @@ def main():
     code, d = post(f"{AGENT}/v1/invoke", {"tool": "file.read", "args": {"path": "/tmp/cache.txt"}, "session_id": sid + "-ca"})
     check("cache hit", d.get("from_cache") is True, d)
 
+    fake = {"id": "forged-shard", "version": 1, "type": "tool_abuse",
+            "signature": {"hash": "00", "sketch": [], "indicators": []},
+            "severity": "high", "confidence": 0.9,
+            "metadata": {"source": "mesh_peer", "created_at": "2026-01-01T00:00:00Z", "ttl_seconds": 60}}
+    code, d = post(f"{MESH}/v1/gossip", fake)
+    check("mesh rejects unsigned shard", code in (400, 401, 403, 422), d)
+
+    code, d = post(f"{API}/v1/tenants", {"name": "tenant-b"})
+    check("admin create tenant b", code == 200 and "id" in d, d)
+    tenant_b = d.get("id")
+    code, ka = post(f"{API}/v1/api-keys", {"tenant_id": "tenant-demo", "scopes": ["read", "write"]})
+    check("create key A", code == 200 and ka.get("key"), ka)
+    code, kb = post(f"{API}/v1/api-keys", {"tenant_id": tenant_b, "scopes": ["read", "write"]})
+    check("create key B", code == 200 and kb.get("key"), kb)
+    shard_a = {"id": f"iso-{sid}", "version": 1, "type": "tool_abuse",
+               "signature": {"hash": "aa", "sketch": [], "indicators": []},
+               "severity": "medium", "confidence": 0.5,
+               "metadata": {"source": "control_plane", "created_at": "2026-01-01T00:00:00Z", "ttl_seconds": 60}}
+    post(f"{API}/v1/shards", shard_a, headers={"X-Api-Key": ka["key"]})
+    code, listed = get_auth(f"{API}/v1/shards", kb["key"])
+    ids = [s.get("id") for s in (listed.get("shards") or [])] if isinstance(listed, dict) else []
+    check("tenant B cannot see A private shard", f"iso-{sid}" not in ids, listed)
+
+    agent_db = os.path.join(DATA_DIR, "agent.db")
+    api_db = os.path.join(DATA_DIR, "api.db")
+    check("agent sqlite exists", os.path.isfile(agent_db), agent_db)
+    check("api sqlite exists", os.path.isfile(api_db), api_db)
+
     print(f"\n=== RESULT: {passed} passed, {failed} failed ===")
     return 0 if failed == 0 else 1
+
+def get_auth(url, key):
+    req = urllib.request.Request(url, headers={"X-Api-Key": key}, method="GET")
+    try:
+        with urllib.request.urlopen(req, timeout=5) as r:
+            return r.status, json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        raw = e.read()
+        try:
+            return e.code, json.loads(raw)
+        except Exception:
+            return e.code, {"raw": raw.decode(errors="replace")}
 
 if __name__ == "__main__":
     sys.exit(main())

@@ -6,10 +6,11 @@ services:
     ports:
       - "8080:8080"
     environment:
-      GUARD_API_PORT: "8080"
-      GUARD_POLICY_PATH: /policies/agent-security.yaml
+      PALISAD_API_PORT: "8080"
+      PALISAD_BIND: "0.0.0.0"
+      PALISAD_DATA_DIR: /data
     volumes:
-      - ./policies/default:/policies:ro
+      - palisad-data:/data
 
   mesh:
     build:
@@ -18,8 +19,11 @@ services:
     ports:
       - "8081:8081"
     environment:
-      GUARD_MESH_PORT: "8081"
-      GUARD_API_URL: http://api:8080
+      PALISAD_MESH_PORT: "8081"
+      PALISAD_BIND: "0.0.0.0"
+      PALISAD_DATA_DIR: /data
+    volumes:
+      - palisad-data:/data
     depends_on:
       - api
 
@@ -30,12 +34,17 @@ services:
     ports:
       - "9090:9090"
     environment:
-      GUARD_AGENT_PORT: "9090"
-      GUARD_API_URL: http://api:8080
-      GUARD_MESH_URL: http://mesh:8081
-      GUARD_POLICY_PATH: /policies/agent-security.yaml
+      PALISAD_AGENT_PORT: "9090"
+      PALISAD_BIND: "0.0.0.0"
+      PALISAD_DATA_DIR: /data
+      PALISAD_MESH_URL: http://mesh:8081
+      PALISAD_POLICY: /policies/agent-security.yaml
     volumes:
+      - palisad-data:/data
       - ./policies/default:/policies:ro
     depends_on:
       - api
       - mesh
+
+volumes:
+  palisad-data:

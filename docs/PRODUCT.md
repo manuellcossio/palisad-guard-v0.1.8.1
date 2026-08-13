@@ -1,5 +1,7 @@
 # Palisad Guard — Product Overview
 
+**Version: v0.2.0** (native Rust runtime + Python SDK).
+
 ## Mission
 
 Make autonomous AI agents safe enough to operate on the systems that matter — finance, infrastructure, healthcare, government — without sacrificing velocity.
@@ -26,7 +28,8 @@ Traditional AV waits for vendor signature pushes. Traditional IAM encodes static
 | **Stateful over trajectories** | Risk accumulates across the session, not one prompt |
 | **Adaptive intel (GuardMesh)** | Novel threats become shards and propagate in seconds |
 | **Enterprise governable** | Tenancy, approvals, audit, budgets, MCP allowlists |
-| **Operator-friendly** | YAML policies, SDK wrappers, Prometheus metrics |
+| **Operator-friendly** | YAML policies, native binaries, Python SDK, Prometheus metrics |
+| **Native performance** | Rust agent/API/mesh — not an interpreter sidecar |
 
 ## Ideal customers
 
@@ -43,9 +46,9 @@ Traditional AV waits for vendor signature pushes. Traditional IAM encodes static
 
 | Edition | Includes |
 |---------|----------|
-| **Core (open integration)** | DetectionCascade, YAML policies, Python SDK, local mesh relay |
-| **Cloud Control Plane** | Multi-tenant API, fleet, approvals, signed bundles, metrics |
-| **Enterprise** | On-prem, SSO, SIEM export, air-gapped mesh, custom policy packs, SLA |
+| **Core (v0.2.0)** | Rust `palisad-agent` + DetectionCascade, YAML policies, SQLite audit, Python SDK, local GuardMesh |
+| **Cloud Control Plane** | Multi-tenant `palisad-api`, fleet, approvals, Ed25519 shards, metrics |
+| **Enterprise (roadmap)** | On-prem hardening, SSO, SIEM export, air-gapped mesh, custom policy packs, SLA |
 
 ## Non-goals (near term)
 

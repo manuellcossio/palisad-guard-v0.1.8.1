@@ -1,6 +1,6 @@
 # Palisad Guard — Enterprise Architecture
 
-> Canonical technical architecture for Palisad Guard v0.1.8.1.  
+> Canonical technical architecture for Palisad Guard v0.2.0 (native Rust, SQLite persistence, Ed25519 mesh).  
 > Related: [INDEX.md](INDEX.md) · [DATA_MODEL.md](DATA_MODEL.md) · [THREAT_MODEL.md](THREAT_MODEL.md)
 
 ## 1. Design goals
@@ -18,7 +18,7 @@
 ┌─────────────────────────────────────────────────────────────────────────┐
 │                         CONTROL PLANE (API :8080)                        │
 │  Tenants · API keys · Policies (signed) · Fleet · Approvals · MCP registry│
-│  Audit ingest · Metrics (/metrics) · OpenAPI                             │
+│  Audit persist (SQLite) · Metrics (/metrics) · Scoped API keys           │
 └───────────────┬───────────────────────────────┬─────────────────────────┘
                 │ policy/shard sync             │ approvals / config
 ┌───────────────▼───────────────┐   ┌───────────▼─────────────────────────┐
@@ -67,16 +67,16 @@ fingerprint(tool, args, policy_version, shard_gen) → VerdictCache
 
 Denies that emit shards or session-risk blocks are not cached (side effects).
 
-## 4. Package map
+## 4. Crate map
 
-| Package | Language | Role |
+| Crate / package | Language | Role |
 |---------|----------|------|
-| `@palisad/core` | TypeScript | Cascade, detectors, crypto, tenancy types, metrics |
-| `@palisad/api` | TypeScript | Control plane HTTP |
-| `@palisad/mesh` | TypeScript | Gossip relay |
-| `@palisad/agent` (node) | TypeScript | Dev/runtime agent |
-| `guard-agent` | Go | Prod-oriented sidecar binary |
-| `palisad-guard` | Python | Agent SDK |
+| `palisad-core` | Rust | DetectionCascade, detectors, shards, IFC, audit |
+| `palisad-api` | Rust | Control plane HTTP |
+| `palisad-mesh` | Rust | GuardMesh gossip relay |
+| `palisad-agent` | Rust | Runtime sidecar binary |
+| `palisad-server` | Rust | TLS / CORS / bind helpers |
+| `palisad-guard` | Python | Agent SDK (HTTP client) |
 
 ## 5. Control plane services
 

@@ -1,8 +1,10 @@
-# Palisad Guard v0.1.8.1
+# Palisad Guard v0.2.0
 
-**Runtime security for AI agents** — enterprise-grade, adaptive, distributed.
+**Runtime security for AI agents** — native Rust, enterprise-grade, adaptive, distributed.
 
 Palisad Guard is the control plane and data-plane agent that mediates every tool call, MCP connection, and multi-step trajectory before execution. Threat intelligence propagates across the fleet through **GuardMesh** in seconds.
+
+The product is a **Rust workspace**. Detection, agent, API, and mesh run as compiled binaries — not a TypeScript service. State persists in SQLite; GuardMesh gossip is Ed25519-signed; the control plane is multi-tenant with scoped API keys.
 
 📚 **Documentation hub:** [docs/INDEX.md](docs/INDEX.md)
 
@@ -14,34 +16,36 @@ Palisad Guard is the control plane and data-plane agent that mediates every tool
 | File malware focus | Tool abuse, injection, MCP poisoning, exfil chains |
 | Stateless prompt filters | Stateful session risk + quarantine |
 | Single detector | Multi-layer **DetectionCascade** with evidence |
+| Interpreter runtimes | Native Rust — low latency, real concurrency |
 
 ## Architecture
 
 ```
-AI Agent + SDK
+AI Agent + Python SDK
       │
       ▼
-Runtime Agent — DetectionCascade
-  Budget · MCP Gateway · Cache · Policy · Similarity · Heuristics · Behavior
+palisad-agent  — DetectionCascade (Rust)
+  Budget · MCP Gateway · Cache · Policy · Similarity · Heuristics · Behavior · IFC
       │
-      ├── GuardMesh (threat gossip)
-      └── Control Plane (tenants, policies, fleet, approvals, metrics)
+      ├── palisad-mesh   GuardMesh threat gossip
+      └── palisad-api    tenants, fleet, approvals, metrics
 ```
 
-## Monorepo
+## Workspace
 
 ```
-packages/core         DetectionCascade + crypto + MCP + budgets + metrics
-packages/api          Enterprise control plane
-packages/mesh         GuardMesh relay
-packages/agent-node   Runtime agent (dev)
-packages/agent        Runtime agent (Go)
-packages/sdk-python   Python SDK
-policies/             Policy packs
-docs/                 Full documentation set
+crates/palisad-core     DetectionCascade engine
+crates/palisad-agent    Runtime sidecar (:9090)
+crates/palisad-api      Control plane (:8080)
+crates/palisad-mesh     GuardMesh relay (:8081)
+packages/sdk-python     HTTP client SDK
+policies/               YAML policy packs
+docs/                   Full documentation set
 ```
 
 ## Quick start
+
+Requires [Rust](https://rustup.rs) (stable).
 
 ```bash
 make install
@@ -52,7 +56,6 @@ make dev
 - Mesh: http://localhost:8081
 - Agent: http://localhost:9090
 - Metrics: http://localhost:8080/metrics
-- OpenAPI: http://localhost:8080/api/v1/openapi.json
 
 ```bash
 curl -X POST http://localhost:9090/v1/invoke \
@@ -60,19 +63,28 @@ curl -X POST http://localhost:9090/v1/invoke \
   -d '{"tool":"shell.execute","args":{"command":"rm -rf /"},"session_id":"demo"}'
 ```
 
+```bash
+make test       # unit + SQLite/Ed25519/red-team corpus
+make e2e        # live stack + persistence restart
+make loadtest   # p50/p99 vs local agent
+```
+
 ## Capabilities
 
-- [x] Multi-layer DetectionCascade with evidence trail
+- [x] Native Rust DetectionCascade with evidence trail
 - [x] Adaptive shards + GuardMesh gossip
 - [x] Behavior tool-chain detection + session quarantine
 - [x] Similarity near-duplicate matching
 - [x] MCP allowlist + supply-chain hash pinning
-- [x] Per-agent rate budgets
-- [x] Ed25519 signed policy/shard envelopes
+- [x] Per-tenant rate budgets
+- [x] Information-flow (IFC) taint on secret → network
 - [x] Human approval queue
-- [x] Multi-tenant control plane + API keys
+- [x] Multi-tenant control plane + hashed API keys
 - [x] Prometheus metrics
-- [x] Python SDK
+- [x] Hash-chained audit log
+- [x] Emergency lockdown
+- [x] Python SDK v0.2.0 (HTTP client)
+- [x] SQLite WAL persistence + Ed25519 GuardMesh + scoped API keys
 
 ## Docs
 

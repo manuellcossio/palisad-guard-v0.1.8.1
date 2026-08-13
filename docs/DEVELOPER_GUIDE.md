@@ -1,5 +1,7 @@
 # Developer Guide
 
+**Palisad Guard v0.2.0** — Rust workspace. Requires [rustup](https://rustup.rs) (stable).
+
 ## Integrate an agent in 5 minutes
 
 ### Python
@@ -49,37 +51,39 @@ Tips:
 
 ## Extending detection
 
-Core modules (TypeScript):
+Core modules (Rust, `crates/palisad-core/src`):
 
 | Path | Extend when you need… |
 |------|------------------------|
-| `behavior/monitor.ts` | New tool-chain patterns |
-| `heuristic/index.ts` | New structural signals |
-| `mcp/gateway.ts` | MCP registry semantics |
-| `cascade/index.ts` | New layer ordering / gates |
+| `behavior.rs` | New tool-chain patterns |
+| `heuristic.rs` | New structural signals |
+| `mcp.rs` | MCP registry semantics |
+| `cascade.rs` | New layer ordering / gates |
 
 Keep detectors pure when possible; emit `Evidence` with stable `code` strings.
 
 ## Running tests
 
 ```bash
-npm run test -w packages/core
+make test
+make e2e
 ```
 
-Add fixtures under `packages/core/src/__tests__/`.
+Add unit tests in `crates/palisad-core/src/lib.rs` or `crates/palisad-core/src/*.rs` `#[cfg(test)]` modules.
 
-## Monorepo layout
+## Workspace layout
 
 ```
-packages/core        DetectionCascade + enterprise libs
-packages/agent-node  Dev runtime agent
-packages/agent       Go runtime (prod path)
-packages/api         Control plane
-packages/mesh        GuardMesh relay
-packages/sdk-python  Agent SDK
-policies/            Policy packs
-docs/                This documentation set
-examples/            End-to-end demos
+crates/palisad-core    DetectionCascade engine
+crates/palisad-agent   Runtime sidecar
+crates/palisad-api     Control plane
+crates/palisad-mesh    GuardMesh relay
+crates/palisad-server  TLS / CORS helpers
+packages/sdk-python    Agent SDK (HTTP client)
+policies/              Policy packs
+docs/                  This documentation set
+examples/              End-to-end demos
+testdata/redteam       Attack corpus
 ```
 
 ## Code standards

@@ -2,20 +2,26 @@
 
 ## Phase 0: MVP (Current)
 
-**Goal**: Functional runtime protection with policy enforcement and shard gossip.
+**Goal**: Functional runtime protection with policy enforcement and shard gossip — **native Rust**.
 
-- [x] Core policy engine with YAML rules
+- [x] Core policy engine with YAML rules (`palisad-core`)
 - [x] Threat shard format and matching
-- [x] Session risk scoring
-- [x] Runtime agent proxy (Go)
-- [x] Control plane API
-- [x] GuardMesh HTTP relay
-- [x] Python SDK
+- [x] Session risk scoring + quarantine
+- [x] Runtime agent sidecar (`palisad-agent`)
+- [x] Control plane API (`palisad-api`)
+- [x] GuardMesh HTTP relay (`palisad-mesh`)
+- [x] Python SDK (HTTP client)
 - [x] Example agent integration
 - [x] Default policy pack (OWASP-aligned)
-- [x] Audit event logging
+- [x] Hash-chained audit log
+- [x] IFC taint + emergency lockdown + output inspection
+- [x] SQLite WAL persistence (audit, shards, tenants, keys)
+- [x] Ed25519 signed GuardMesh gossip
+- [x] API key scopes + `PALISAD_REQUIRE_AUTH`
+- [x] Multi-tenant isolation
+- [x] CI + red-team corpus + load test
 
-**Success criteria**: Block a malicious tool invocation end-to-end in < 50ms.
+**Success criteria**: Block a malicious tool invocation end-to-end in < 50ms on native binaries.
 
 ---
 
@@ -24,14 +30,14 @@
 **Goal**: Usable by early adopters with basic fleet management.
 
 ### Runtime
-- [ ] MCP proxy mode (intercept MCP server connections)
-- [ ] Human-in-the-loop approval queue for high-risk actions
-- [ ] Response inspection (scan tool outputs for injection)
+- [x] MCP connect allowlist + hash pin (`mcp.connect` in cascade)
+- [x] HITL approval queue (create / list; decide UX still Alpha)
+- [x] Response inspection (`/v1/inspect-result`)
 - [ ] Memory/context poisoning detection (RAG content labeling)
 
 ### Control Plane
 - [ ] Web dashboard (fleet overview, live events, policy editor)
-- [ ] Agent registration and heartbeat
+- [x] Agent registration (`/v1/fleet/agents`) + fleet summary
 - [ ] Policy versioning and rollback
 - [ ] Webhook alerts (Slack, PagerDuty)
 

@@ -10,12 +10,12 @@ Enterprise buyers require isolation between business units, scoped API keys, fle
 
 ## Decision
 
-Introduce first-class `Tenant`, `ApiKey` (hashed), `AgentRegistration`, `ApprovalQueue`, and MCP registry in the control plane API. MVP stores state in-memory with a clear swap path to Postgres.
+Introduce first-class `Tenant`, `ApiKey` (SHA-256 at rest), `FleetAgent`, and `ApprovalQueue` in `palisad-api`. State is durable SQLite WAL (`PALISAD_DATA_DIR/api.db`); Postgres remains the scale-out path.
 
-Auth scopes: `read | write | admin | approve`.
+Auth scopes: `read | write | admin | approve`. Enforce with `PALISAD_REQUIRE_AUTH=1` outside local dev. List/ingest is tenant-scoped unless the caller is `admin`.
 
 ## Consequences
 
 - Enables SaaS and on-prem multi-org deployments
-- In-memory MVP is not durable — operators must GitOps policies / export shards until DB lands
+- Restart no longer wipes tenants, keys, fleet, or shards
 - Sets contract for future SSO/OIDC without redesigning resources

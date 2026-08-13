@@ -1,5 +1,7 @@
 # Threat Model — Palisad Guard
 
+**Version: v0.2.0** (Rust data plane + signed GuardMesh).
+
 ## Scope
 
 This threat model covers **AI agents with tool use**, including MCP-connected agents, operating under Palisad Guard mediation.

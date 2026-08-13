@@ -31,9 +31,8 @@ AI Agent ──► SDK ──► Runtime Agent (DetectionCascade)
 - Local stack: `make install && make dev`
 - Agent proxy: `http://localhost:9090`
 - Control plane: `http://localhost:8080`
-- OpenAPI: `GET /api/v1/openapi.json`
 - Metrics: `GET /metrics`
 
 ## Version
 
-Documentation tracks **Palisad Guard v0.1.8.1** (DetectionCascade + IFC + output inspection + lockdown + hash-chained audit).
+Documentation tracks **Palisad Guard v0.2.0** — native Rust DetectionCascade, SQLite persistence, Ed25519 GuardMesh, scoped API keys, IFC, lockdown, hash-chained audit.

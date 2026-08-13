@@ -1,0 +1,46 @@
+[workspace]
+resolver = "2"
+members = [
+  "crates/palisad-core",
+  "crates/palisad-agent",
+  "crates/palisad-api",
+  "crates/palisad-mesh",
+  "crates/palisad-server",
+]
+
+[workspace.package]
+version = "0.2.0"
+edition = "2021"
+license = "LicenseRef-Palisad-Proprietary"
+authors = ["Manuel Cossio"]
+repository = "https://github.com/manuellcossio/palisad-guard-v0.1.8.1"
+
+[workspace.dependencies]
+palisad-core = { path = "crates/palisad-core" }
+palisad-server = { path = "crates/palisad-server" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_yaml = "0.9"
+regex = "1"
+sha2 = "0.10"
+hex = "0.4"
+chrono = { version = "0.4", features = ["serde"] }
+uuid = { version = "1", features = ["v4", "serde"] }
+thiserror = "2"
+anyhow = "1"
+tokio = { version = "1", features = ["full"] }
+axum = { version = "0.8", features = ["json"] }
+tower-http = { version = "0.6", features = ["cors"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+rusqlite = { version = "0.32", features = ["bundled"] }
+ed25519-dalek = { version = "2", features = ["rand_core"] }
+rand = "0.8"
+rustls = { version = "0.23", default-features = false, features = ["std", "tls12", "ring"] }
+tokio-rustls = "0.26"
+rustls-pemfile = "2"
+hyper = { version = "1", features = ["http1", "server"] }
+hyper-util = { version = "0.1", features = ["tokio", "server-auto"] }
+tower = { version = "0.5", features = ["util"] }
+http-body-util = "0.1"

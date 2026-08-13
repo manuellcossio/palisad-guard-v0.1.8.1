@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "palisad-guard"
-version = "0.1.8.1"
+version = "0.2.0"
 description = "Python SDK for Palisad Guard — runtime security for AI agents"
 readme = "README.md"
 requires-python = ">=3.11"

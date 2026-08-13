@@ -10,7 +10,7 @@ Single-regex / single-model guards fail on agentic attacks that unfold across to
 
 ## Decision
 
-Implement `DetectionCascade` as the sole runtime decision orchestrator with ordered layers:
+Implement `DetectionCascade` in **Rust** (`palisad-core`) as the sole runtime decision orchestrator with ordered layers:
 
 0. Verdict cache  
 1. Session risk / quarantine / budgets  

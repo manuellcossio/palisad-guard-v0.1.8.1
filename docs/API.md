@@ -1,83 +1,75 @@
 # Control Plane API Reference
 
-Base URL (local): `http://localhost:8080`  
-Auth: `Authorization: Bearer <api_key>` (optional in local dev unless `GUARD_REQUIRE_AUTH=1`)
+**Palisad Guard v0.2.0** — native Rust binaries: `palisad-api` (:8080), `palisad-mesh` (:8081), `palisad-agent` (:9090).
 
-Machine-readable: `GET /api/v1/openapi.json`
+Auth: `Authorization: Bearer <api_key>` or `X-Api-Key`.  
+With `PALISAD_REQUIRE_AUTH=1`, missing/invalid keys return **401**. In local dev (flag unset), a missing key is treated as demo admin on `tenant-demo`; a real key still isolates that tenant.
 
 ## Meta
 
-| Method | Path | Description |
-|--------|------|-------------|
-| GET | `/health` | Liveness + counts |
-| GET | `/metrics` | Prometheus exposition |
-| GET | `/api/v1/openapi.json` | OpenAPI stub |
+| Method | Path | Auth | Description |
+|--------|------|------|-------------|
+| GET | `/health` | public | Liveness + version |
+| GET | `/metrics` | public | Prometheus gauges |
 
-## Tenancy
-
-| Method | Path | Scope | Description |
-|--------|------|-------|-------------|
-| GET | `/api/v1/tenants` | admin | List tenants |
-| POST | `/api/v1/tenants` | admin | Create `{ name, plan }` |
-
-## Policies
+## Tenancy & keys (`palisad-api`)
 
 | Method | Path | Scope | Description |
 |--------|------|-------|-------------|
-| GET | `/api/v1/policies/active` | read | Current PolicyPack |
-| GET | `/api/v1/policies/versions` | read | Version history |
-| POST | `/api/v1/policies` | write | Replace active policy (returns signed envelope) |
-| POST | `/api/v1/policies/verify` | read | Verify SignedEnvelope\<PolicyPack\> |
+| GET | `/v1/tenants` | read | List tenants (non-admin: own tenant only) |
+| POST | `/v1/tenants` | admin | Create `{ name }` |
+| POST | `/v1/api-keys` | admin | Create key `{ tenant_id, scopes? }` — plaintext returned once |
 
-## Threat shards
-
-| Method | Path | Scope | Description |
-|--------|------|-------|-------------|
-| GET | `/api/v1/shards` | read | List shards |
-| POST | `/api/v1/shards` | write | Ingest shard |
-| POST | `/api/v1/shards/batch` | write | Bulk ingest |
-| POST | `/api/v1/shards/signed` | write | Ingest verified signed shard |
-
-## Audit
-
-| Method | Path | Scope | Description |
-|--------|------|-------|-------------|
-| POST | `/api/v1/events` | write | Ingest AuditEvent |
-| GET | `/api/v1/events?limit=&session_id=` | read | Query events |
+Scopes: `read`, `write`, `admin`, `approve` (`admin` implies all).
 
 ## Fleet
 
 | Method | Path | Scope | Description |
 |--------|------|-------|-------------|
-| POST | `/api/v1/agents/register` | write | Register agent |
-| POST | `/api/v1/agents/:id/heartbeat` | write | Heartbeat |
-| GET | `/api/v1/agents` | read | List with online/stale/offline |
-| GET | `/api/v1/fleet/summary` | read | Aggregate fleet + metrics snapshot |
+| GET | `/v1/fleet/agents` | read | Agents for the caller's tenant |
+| POST | `/v1/fleet/agents` | write | Register / upsert `{ id, hostname, status?, tenant_id? }` |
+| GET | `/api/v1/fleet/summary` | read | `{ agents, count, online }` |
 
 ## Approvals (HITL)
 
 | Method | Path | Scope | Description |
 |--------|------|-------|-------------|
-| GET | `/api/v1/approvals` | approve | Pending queue |
-| POST | `/api/v1/approvals` | write | Enqueue high-risk action |
-| POST | `/api/v1/approvals/:id/decide` | approve | `{ decision: approved\|denied, note? }` |
+| GET | `/v1/approvals` | read | Queue (tenant-scoped) |
+| POST | `/v1/approvals` | write | Enqueue `{ invocation, reason? }` |
 
-## MCP registry
+## Threat shards (control plane)
 
 | Method | Path | Scope | Description |
 |--------|------|-------|-------------|
-| GET | `/api/v1/mcp/servers` | read | Allowlist |
-| POST | `/api/v1/mcp/servers` | admin | Register / update server |
+| GET | `/v1/shards` | read | Tenant shards + global (mesh) shards |
+| POST | `/v1/shards` | write | Ingest shard (non-admin tagged to caller tenant) |
 
-## Runtime Agent (data plane)
+## GuardMesh (`palisad-mesh` :8081)
 
-Base: `http://localhost:9090`
+Gossip **must** be an Ed25519 `SignedEnvelope<ThreatShard>`. Unsigned or bad signatures → **401**.
 
 | Method | Path | Description |
 |--------|------|-------------|
-| GET | `/v1/health` | Agent health + cache stats |
-| POST | `/v1/invoke` | Evaluate tool invocation |
-| GET | `/v1/session/:id` | Session risk state |
+| GET | `/health` | Liveness |
+| POST | `/v1/gossip` | Ingest signed shard; fan-out to peers |
+| GET | `/v1/shards` | Verified shard cache |
+| GET / POST | `/v1/peers` | Peer list / add `{ url }` |
+
+If `PALISAD_MESH_TOKEN` or `PALISAD_REQUIRE_AUTH` is set, mesh routes also require a bearer token.
+
+## Runtime Agent (`palisad-agent` :9090)
+
+Default bind: `127.0.0.1` (localhost sidecar). Persist: `$PALISAD_DATA_DIR/agent.db`.
+
+| Method | Path | Description |
+|--------|------|-------------|
+| GET | `/health` `/v1/health` | Liveness |
+| GET | `/v1/ready` | Ready + lockdown + audit tip |
+| POST | `/v1/invoke` | Evaluate tool invocation (403 if denied) |
+| POST | `/v1/inspect-result` | Scan tool output (403 if blocked) |
+| POST | `/v1/lockdown` | `{ mode: normal\|elevated\|lockdown, reason? }` |
+| GET | `/v1/audit` | Recent hash-chained records |
+| GET | `/v1/audit/verify` | `{ ok, tip }` |
 | GET | `/v1/shards` | Local shard cache |
 
 ### Invoke example
@@ -90,14 +82,13 @@ curl -s -X POST http://localhost:9090/v1/invoke \
     "args": { "command": "rm -rf /" },
     "session_id": "s-1",
     "agent_id": "agent-demo",
-    "tenant_id": "tenant_default"
+    "tenant_id": "tenant-demo"
   }'
 ```
 
 ## Error model
 
 - `400` invalid payload
-- `401` missing/invalid API key
-- `403` insufficient scope or blocked invocation (agent)
+- `401` missing/invalid API key or mesh signature
+- `403` insufficient scope or blocked invocation
 - `404` missing resource
-- `503` approval queue saturated

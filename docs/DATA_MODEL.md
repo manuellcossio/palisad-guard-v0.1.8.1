@@ -1,5 +1,7 @@
 # Data Model
 
+**Palisad Guard v0.2.0** — objects below are serialized in the Rust crates and persisted in SQLite WAL under `PALISAD_DATA_DIR`.
+
 ## Core runtime objects
 
 ### ToolInvocation
@@ -95,3 +97,12 @@ sha256(tool + args + policy_version + shard_generation)
 ```
 
 Any policy update or shard ingest bumps generation / invalidates cache.
+
+## Persistence (v0.2.0)
+
+| Process | File | Contents |
+|---------|------|----------|
+| `palisad-api` | `api.db` | tenants, api_keys (hashed), fleet, approvals, shards |
+| `palisad-agent` | `agent.db` | hash-chained audit records, local shards |
+| `palisad-mesh` | `mesh.db` | verified shards, peers |
+| all | `keys/ed25519.key` + `.pub` | Ed25519 identity for signed gossip |

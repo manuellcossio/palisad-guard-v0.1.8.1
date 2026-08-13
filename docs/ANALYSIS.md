@@ -59,14 +59,15 @@ Detección local → Threat Shard → GuardMesh gossip → Fleet armado
 3. **Stateful Risk** — scoring sobre la trayectoria completa de sesión.
 4. **Zero-Trust Default** — default-deny con YAML.
 5. **Audit Everything** — trail hash-encadenado de cada decisión.
+6. **Native Rust** — `palisad-agent` / `palisad-api` / `palisad-mesh` compilados; SDK Python solo como cliente HTTP.
 
 ### Despliegue
 
 ```
-Modo Sidecar:    Agent container + Guard sidecar (K8s/Docker)
-Modo Gateway:    Proxy central para fleet de agentes
-Modo SDK:        Wrapper en código del agente (Python/TS)
-Modo MCP Proxy:  Gateway delante de servidores MCP
+Modo Sidecar:    palisad-agent junto al workload (localhost :9090)
+Modo Gateway:    palisad-api + palisad-mesh central para la flota
+Modo SDK:        Wrapper Python (HTTP) en el código del agente
+Modo MCP Proxy:  Evaluación mcp.connect en el cascade
 ```
 
 ## 6. Fases
@@ -75,10 +76,10 @@ Ver [ROADMAP.md](ROADMAP.md).
 
 | Fase | Entregable |
 |------|-----------|
-| **MVP** | Runtime proxy + DetectionCascade + GuardMesh + SDK |
-| **Alpha** | Dashboard, fleet, MCP nativo, HITL |
-| **Beta** | Gossip P2P, agent Go endurecido, Rego |
-| **GA** | SSO, SIEM, on-prem, multi-tenant |
+| **MVP (v0.2.0)** | Rust DetectionCascade + GuardMesh firmado + SQLite + SDK Python |
+| **Alpha** | Dashboard, fleet UX, MCP nativo, HITL completo |
+| **Beta** | Gossip P2P, Postgres, Rego |
+| **GA** | SSO, SIEM, on-prem, multi-tenant a escala |
 
 ## 7. Métricas de éxito
 

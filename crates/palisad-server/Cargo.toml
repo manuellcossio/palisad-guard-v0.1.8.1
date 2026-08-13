@@ -1,0 +1,23 @@
+[package]
+name = "palisad-server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Shared HTTP/TLS/CORS helpers for Palisad Guard binaries"
+
+[dependencies]
+palisad-core.workspace = true
+anyhow.workspace = true
+axum.workspace = true
+tokio.workspace = true
+tokio-rustls.workspace = true
+rustls.workspace = true
+rustls-pemfile.workspace = true
+tower-http.workspace = true
+hyper.workspace = true
+hyper-util.workspace = true
+http-body-util.workspace = true
+tower.workspace = true
+tower-service = "0.3"
+tracing.workspace = true

@@ -1,6 +1,7 @@
 node_modules/
 dist/
 bin/
+target/
 *.log
 .env
 .DS_Store
@@ -9,3 +10,7 @@ __pycache__/
 .venv/
 *.egg-info/
 .go-cache/
+data/
+.e2e-data/
+*.db
+bootstrap.key
