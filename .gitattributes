@@ -1,0 +1,6 @@
+# Palisad Guard is a Rust product. Do not count docs or archives in language stats.
+docs/** linguist-documentation
+policies/** linguist-documentation
+testdata/** linguist-documentation
+*.md linguist-documentation
+legacy/** linguist-vendored
