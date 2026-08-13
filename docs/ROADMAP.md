@@ -1,0 +1,120 @@
+# Palisad Guard — Roadmap
+
+## Phase 0: MVP (Current)
+
+**Goal**: Functional runtime protection with policy enforcement and shard gossip.
+
+- [x] Core policy engine with YAML rules
+- [x] Threat shard format and matching
+- [x] Session risk scoring
+- [x] Runtime agent proxy (Go)
+- [x] Control plane API
+- [x] GuardMesh HTTP relay
+- [x] Python SDK
+- [x] Example agent integration
+- [x] Default policy pack (OWASP-aligned)
+- [x] Audit event logging
+
+**Success criteria**: Block a malicious tool invocation end-to-end in < 50ms.
+
+---
+
+## Phase 1: Alpha (Weeks 1-4)
+
+**Goal**: Usable by early adopters with basic fleet management.
+
+### Runtime
+- [ ] MCP proxy mode (intercept MCP server connections)
+- [ ] Human-in-the-loop approval queue for high-risk actions
+- [ ] Response inspection (scan tool outputs for injection)
+- [ ] Memory/context poisoning detection (RAG content labeling)
+
+### Control Plane
+- [ ] Web dashboard (fleet overview, live events, policy editor)
+- [ ] Agent registration and heartbeat
+- [ ] Policy versioning and rollback
+- [ ] Webhook alerts (Slack, PagerDuty)
+
+### GuardMesh
+- [ ] Shard reputation scoring
+- [ ] Peer discovery and health monitoring
+- [ ] Shard deduplication and conflict resolution
+
+### SDK
+- [ ] TypeScript/JavaScript SDK
+- [ ] LangChain integration (callback handler)
+- [ ] OpenAI Agents SDK middleware
+
+---
+
+## Phase 2: Beta (Weeks 5-8)
+
+**Goal**: Production-ready for security-conscious teams.
+
+### Runtime
+- [ ] libp2p P2P gossip (replace HTTP relay)
+- [ ] Ed25519 shard signing and verification
+- [ ] mTLS agent-to-control-plane
+- [ ] OPA/Rego policy engine (alongside YAML)
+- [ ] Information flow control (trusted/untrusted labels)
+
+### Control Plane
+- [ ] PostgreSQL backend
+- [ ] Multi-tenant organization support
+- [ ] RBAC for security team
+- [ ] SIEM export (CEF, JSON streaming)
+- [ ] Compliance reporting (SOC2 controls mapping)
+
+### Integrations
+- [ ] Kubernetes operator (sidecar injection)
+- [ ] Docker Compose production template
+- [ ] Terraform modules for AWS/GCP
+
+### Benchmarking
+- [ ] Agent Security Bench (ASB) evaluation
+- [ ] InjecAgent benchmark suite
+- [ ] Performance profiling (target: < 5ms p99)
+
+---
+
+## Phase 3: GA (Weeks 9-16)
+
+**Goal**: Enterprise-grade AI agent runtime security platform.
+
+### Enterprise
+- [ ] SSO (SAML/OIDC)
+- [ ] On-premise deployment package
+- [ ] Air-gapped GuardMesh (internal gossip only)
+- [ ] Custom shard feeds (ISAC integration)
+- [ ] SLA monitoring and uptime guarantees
+
+### Advanced Detection
+- [ ] ML-based anomaly detection on agent trajectories
+- [ ] Behavioral baselines per agent type
+- [ ] Tool chain attack graph analysis
+- [ ] MCP supply chain verification (server hash pinning)
+
+### Ecosystem
+- [ ] Palisad Guard certification program for agent frameworks
+- [ ] Community shard sharing network
+- [ ] Partner integrations (Wiz, CrowdStrike telemetry)
+- [ ] Marketplace for policy packs
+
+---
+
+## Competitive Positioning Timeline
+
+```
+Now (MVP)     Alpha           Beta            GA
+   │            │               │               │
+   ▼            ▼               ▼               ▼
+Dev teams    Startups        Mid-market      Enterprise
+testing      piloting        deploying       standard
+```
+
+### Key differentiators maintained across all phases:
+
+1. **Speed**: Decentralized shard gossip (seconds, not hours)
+2. **Lightweight**: Sidecar model, not platform lock-in
+3. **Agent-native**: Built for tool/MCP layer, not retrofitted
+4. **Open core**: Policy format and shard spec published

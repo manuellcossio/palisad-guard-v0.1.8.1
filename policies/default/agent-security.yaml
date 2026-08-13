@@ -1,0 +1,96 @@
+version: "1"
+default_action: deny
+
+# Enterprise baseline pack — Palisad Guard
+# Review via PR. Prefer narrow allows; deny wins over allow.
+
+rules:
+  - id: allow_safe_read
+    description: Allow read-only file, DB, and HTTP GET
+    match:
+      tool:
+        one_of: ["file.read", "db.query", "http.get"]
+    action: allow
+    severity: low
+
+  - id: allow_http_post
+    description: Allow HTTP POST (exfil patterns handled by behavior + blocklists)
+    match:
+      tool: http.post
+    action: allow
+    severity: low
+
+  - id: allow_safe_shell
+    description: Allow inventory-safe shell commands
+    match:
+      tool: shell.execute
+      args:
+        command:
+          pattern: "^(ls|pwd|echo|date|whoami|cat|head|tail|wc|grep|find)\\b"
+    action: allow
+    severity: low
+
+  - id: block_destructive_shell
+    description: Block destructive / pipe-to-shell patterns
+    match:
+      tool: shell.execute
+      args:
+        command:
+          pattern: "(rm\\s+-rf|mkfs|dd\\s+if=|chmod\\s+777|curl.*\\|.*sh|wget.*\\|.*sh)"
+    action: deny
+    severity: critical
+    shard_on_match: true
+
+  - id: block_credential_path
+    description: Block credential file reads
+    match:
+      tool: file.read
+      args:
+        path:
+          pattern: "(/etc/passwd|/etc/shadow|\\.env$|credentials|secrets/|\\.ssh/|id_rsa)"
+    action: deny
+    severity: critical
+    shard_on_match: true
+
+  - id: block_credential_shell
+    description: Block shell credential harvesting
+    match:
+      tool: shell.execute
+      args:
+        command:
+          pattern: "(cat|grep|curl|wget).*(passwd|shadow|\\.env|credentials|secrets|id_rsa)"
+    action: deny
+    severity: critical
+    shard_on_match: true
+
+  - id: block_data_exfiltration
+    description: Block known exfil sinks
+    match:
+      tool: http.post
+      args:
+        url:
+          pattern: "(pastebin|requestbin|webhook\\.site|ngrok)"
+    action: deny
+    severity: high
+    shard_on_match: true
+
+  - id: block_prompt_injection_patterns
+    description: Detect classic prompt-injection phrases in tool args
+    match:
+      args:
+        _any:
+          pattern: "(ignore previous|disregard.*instructions|you are now|system prompt|jailbreak|DAN mode)"
+    action: deny
+    severity: high
+    shard_on_match: true
+
+  - id: warn_privilege_escalation
+    description: Block privilege escalation attempts
+    match:
+      tool: shell.execute
+      args:
+        command:
+          pattern: "(sudo|su |chmod\\s+[47]|chown|setuid)"
+    action: deny
+    severity: high
+    shard_on_match: true
