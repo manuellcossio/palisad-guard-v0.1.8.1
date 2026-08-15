@@ -1,6 +1,6 @@
 # Palisad Guard v0.2.0
 
-**Runtime security for AI agents** — native Rust, enterprise-grade, adaptive, distributed.
+**Runtime security for AI agents** — enterprise-grade, adaptive, distributed.
 
 Palisad Guard is the control plane and data-plane agent that mediates every tool call, MCP connection, and multi-step trajectory before execution. Threat intelligence propagates across the fleet through **GuardMesh** in seconds.
 
@@ -8,7 +8,7 @@ The product is a **Rust workspace**. Detection, agent, API, and mesh run as comp
 
 📚 **Documentation hub:** [docs/INDEX.md](docs/INDEX.md)
 
-## Why Palisad
+## Why
 
 | Traditional defenses | Palisad Guard |
 |---|---|
@@ -102,4 +102,4 @@ make loadtest   # p50/p99 vs local agent
 
 ## License
 
-Proprietary — Palisad / Manuel Cossio © 2026
+Proprietary — Palisad Labs © 2026
