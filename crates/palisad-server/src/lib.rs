@@ -57,8 +57,12 @@ pub fn cors_layer() -> CorsLayer {
 }
 
 pub async fn serve(app: Router, addr: SocketAddr) -> anyhow::Result<()> {
-    let cert = std::env::var("PALISAD_TLS_CERT").ok().filter(|s| !s.is_empty());
-    let key = std::env::var("PALISAD_TLS_KEY").ok().filter(|s| !s.is_empty());
+    let cert = std::env::var("PALISAD_TLS_CERT")
+        .ok()
+        .filter(|s| !s.is_empty());
+    let key = std::env::var("PALISAD_TLS_KEY")
+        .ok()
+        .filter(|s| !s.is_empty());
     match (cert, key) {
         (Some(cert), Some(key)) => serve_tls(app, addr, Path::new(&cert), Path::new(&key)).await,
         _ => {

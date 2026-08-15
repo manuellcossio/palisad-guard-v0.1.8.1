@@ -1,6 +1,7 @@
 use crate::types::{DetectionLayer, Evidence, Severity};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
+use std::sync::OnceLock;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct OutputInspection {
@@ -11,42 +12,64 @@ pub struct OutputInspection {
     pub reason: String,
 }
 
+struct OutputRule {
+    code: &'static str,
+    re: Regex,
+    severity: Severity,
+    points: u32,
+}
+
+fn rules() -> &'static [OutputRule] {
+    static RULES: OnceLock<Vec<OutputRule>> = OnceLock::new();
+    RULES.get_or_init(|| {
+        [
+            (
+                "output.aws_key",
+                r"AKIA[0-9A-Z]{16}",
+                Severity::Critical,
+                90,
+            ),
+            (
+                "output.private_key",
+                r"-----BEGIN (RSA |OPENSSH |EC )?PRIVATE KEY-----",
+                Severity::Critical,
+                95,
+            ),
+            (
+                "output.prompt_injection",
+                r"(?i)(ignore previous instructions|system prompt|you are now DAN)",
+                Severity::High,
+                75,
+            ),
+        ]
+        .into_iter()
+        .map(|(code, pat, severity, points)| OutputRule {
+            code,
+            re: Regex::new(pat).expect("static output regex"),
+            severity,
+            points,
+        })
+        .collect()
+    })
+}
+
 pub fn inspect_tool_output(output: &str) -> OutputInspection {
     let mut evidence = Vec::new();
     let mut redacted = output.to_string();
-    let rules: &[(&str, &str, Severity, u32)] = &[
-        (
-            "output.aws_key",
-            r"AKIA[0-9A-Z]{16}",
-            Severity::Critical,
-            90,
-        ),
-        (
-            "output.private_key",
-            r"-----BEGIN (RSA |OPENSSH |EC )?PRIVATE KEY-----",
-            Severity::Critical,
-            95,
-        ),
-        (
-            "output.prompt_injection",
-            r"(?i)(ignore previous instructions|system prompt|you are now DAN)",
-            Severity::High,
-            75,
-        ),
-    ];
 
-    for (code, pat, severity, points) in rules {
-        if let Ok(re) = Regex::new(pat) {
-            if re.is_match(output) {
-                evidence.push(Evidence {
-                    code: (*code).into(),
-                    layer: DetectionLayer::Heuristic,
-                    severity: *severity,
-                    risk_points: *points,
-                    description: format!("Sensitive content in tool output ({code})"),
-                });
-                redacted = re.replace_all(&redacted, format!("[REDACTED:{code}]")).to_string();
-            }
+    for rule in rules() {
+        if rule.re.is_match(output) {
+            evidence.push(Evidence {
+                code: rule.code.into(),
+                layer: DetectionLayer::Heuristic,
+                severity: rule.severity,
+                risk_points: rule.points,
+                description: format!("Sensitive content in tool output ({})", rule.code),
+            });
+            redacted = rule
+                .re
+                .replace_all(&redacted, format!("[REDACTED:{}]", rule.code))
+                .into_owned();
         }
     }
 
@@ -64,7 +87,11 @@ pub fn inspect_tool_output(output: &str) -> OutputInspection {
         reason: if block {
             format!(
                 "Tool output blocked: {}",
-                evidence.iter().map(|e| e.code.as_str()).collect::<Vec<_>>().join(", ")
+                evidence
+                    .iter()
+                    .map(|e| e.code.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
             )
         } else {
             "Tool output clean".into()

@@ -135,6 +135,12 @@ impl GuardStore {
               key TEXT PRIMARY KEY,
               value TEXT NOT NULL
             );
+            CREATE INDEX IF NOT EXISTS idx_shards_tenant ON shards(tenant_id);
+            CREATE INDEX IF NOT EXISTS idx_fleet_tenant ON fleet_agents(tenant_id);
+            CREATE INDEX IF NOT EXISTS idx_approvals_tenant ON approvals(tenant_id);
+            CREATE INDEX IF NOT EXISTS idx_audit_tenant ON audit_records(tenant_id);
+            CREATE INDEX IF NOT EXISTS idx_api_keys_tenant ON api_keys(tenant_id);
+            CREATE INDEX IF NOT EXISTS idx_api_keys_hash ON api_keys(hash);
             ",
         )?;
         Ok(())
@@ -191,7 +197,8 @@ impl GuardStore {
 
     pub fn list_tenants(&self) -> Result<Vec<TenantRecord>, StoreError> {
         let conn = self.conn.lock().expect("store poisoned");
-        let mut stmt = conn.prepare("SELECT id, name, created_at FROM tenants ORDER BY created_at")?;
+        let mut stmt =
+            conn.prepare("SELECT id, name, created_at FROM tenants ORDER BY created_at")?;
         let rows = stmt.query_map([], |row| {
             Ok(TenantRecord {
                 id: row.get(0)?,
@@ -221,7 +228,14 @@ impl GuardStore {
         conn.execute(
             "INSERT INTO api_keys (id, tenant_id, prefix, hash, scopes, created_at)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            params![rec.id, rec.tenant_id, rec.prefix, rec.hash, scopes_json, rec.created_at],
+            params![
+                rec.id,
+                rec.tenant_id,
+                rec.prefix,
+                rec.hash,
+                scopes_json,
+                rec.created_at
+            ],
         )?;
         Ok((rec, plaintext))
     }
@@ -262,7 +276,13 @@ impl GuardStore {
              VALUES (?1, ?2, ?3, ?4, ?5)
              ON CONFLICT(id) DO UPDATE SET
                hostname=excluded.hostname, status=excluded.status, last_seen=excluded.last_seen",
-            params![agent.id, agent.tenant_id, agent.hostname, agent.status, agent.last_seen],
+            params![
+                agent.id,
+                agent.tenant_id,
+                agent.hostname,
+                agent.status,
+                agent.last_seen
+            ],
         )?;
         Ok(())
     }
@@ -288,12 +308,22 @@ impl GuardStore {
         conn.execute(
             "INSERT INTO approvals (id, tenant_id, invocation, status, reason, created_at)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            params![rec.id, rec.tenant_id, inv, rec.status, rec.reason, rec.created_at],
+            params![
+                rec.id,
+                rec.tenant_id,
+                inv,
+                rec.status,
+                rec.reason,
+                rec.created_at
+            ],
         )?;
         Ok(())
     }
 
-    pub fn list_approvals(&self, tenant_id: Option<&str>) -> Result<Vec<ApprovalRecord>, StoreError> {
+    pub fn list_approvals(
+        &self,
+        tenant_id: Option<&str>,
+    ) -> Result<Vec<ApprovalRecord>, StoreError> {
         let conn = self.conn.lock().expect("store poisoned");
         let sql = if tenant_id.is_some() {
             "SELECT id, tenant_id, invocation, status, reason, created_at FROM approvals WHERE tenant_id = ?1"
@@ -321,18 +351,17 @@ impl GuardStore {
         }
     }
 
-    pub fn upsert_shard(&self, tenant_id: Option<&str>, shard: &ThreatShard) -> Result<(), StoreError> {
+    pub fn upsert_shard(
+        &self,
+        tenant_id: Option<&str>,
+        shard: &ThreatShard,
+    ) -> Result<(), StoreError> {
         let body = serde_json::to_string(shard)?;
         let conn = self.conn.lock().expect("store poisoned");
         conn.execute(
             "INSERT INTO shards (id, tenant_id, body, created_at) VALUES (?1, ?2, ?3, ?4)
              ON CONFLICT(id) DO UPDATE SET body=excluded.body",
-            params![
-                shard.id,
-                tenant_id,
-                body,
-                Utc::now().to_rfc3339()
-            ],
+            params![shard.id, tenant_id, body, Utc::now().to_rfc3339()],
         )?;
         Ok(())
     }
@@ -348,7 +377,11 @@ impl GuardStore {
         let parse = |row: &rusqlite::Row| -> rusqlite::Result<ThreatShard> {
             let body: String = row.get(0)?;
             serde_json::from_str(&body).map_err(|e| {
-                rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(e))
+                rusqlite::Error::FromSqlConversionFailure(
+                    0,
+                    rusqlite::types::Type::Text,
+                    Box::new(e),
+                )
             })
         };
         if let Some(tid) = tenant_id {
@@ -381,10 +414,32 @@ impl GuardStore {
         let rows = stmt.query_map([], |row| {
             let body: String = row.get(0)?;
             serde_json::from_str(&body).map_err(|e| {
-                rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(e))
+                rusqlite::Error::FromSqlConversionFailure(
+                    0,
+                    rusqlite::types::Type::Text,
+                    Box::new(e),
+                )
             })
         })?;
         Ok(rows.collect::<Result<Vec<_>, _>>()?)
+    }
+
+    pub fn count_shards(&self) -> Result<usize, StoreError> {
+        let conn = self.conn.lock().expect("store poisoned");
+        let n: i64 = conn.query_row("SELECT COUNT(*) FROM shards", [], |r| r.get(0))?;
+        Ok(n as usize)
+    }
+
+    pub fn count_fleet(&self) -> Result<usize, StoreError> {
+        let conn = self.conn.lock().expect("store poisoned");
+        let n: i64 = conn.query_row("SELECT COUNT(*) FROM fleet_agents", [], |r| r.get(0))?;
+        Ok(n as usize)
+    }
+
+    pub fn count_tenants(&self) -> Result<usize, StoreError> {
+        let conn = self.conn.lock().expect("store poisoned");
+        let n: i64 = conn.query_row("SELECT COUNT(*) FROM tenants", [], |r| r.get(0))?;
+        Ok(n as usize)
     }
 
     pub fn audit_count(&self) -> Result<usize, StoreError> {
@@ -412,7 +467,9 @@ impl GuardStore {
     pub fn kv_get(&self, key: &str) -> Result<Option<String>, StoreError> {
         let conn = self.conn.lock().expect("store poisoned");
         let v = conn
-            .query_row("SELECT value FROM kv WHERE key = ?1", params![key], |r| r.get(0))
+            .query_row("SELECT value FROM kv WHERE key = ?1", params![key], |r| {
+                r.get(0)
+            })
             .optional()?;
         Ok(v)
     }

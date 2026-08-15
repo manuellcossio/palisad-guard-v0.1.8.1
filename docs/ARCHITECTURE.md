@@ -62,10 +62,12 @@ Ordering is an ADR ([0001](ADR/0001-detection-cascade.md)). Changing order is a 
 ### Hot path
 
 ```
-fingerprint(tool, args, policy_version, shard_gen) → VerdictCache
+fingerprint(tool, args) → SHA-256  →  VerdictCache (generation-stamped LRU)
 ```
 
-Denies that emit shards or session-risk blocks are not cached (side effects).
+Policies are **compiled once** (regexes + tool index) at load. Exact shards are an O(1) hash map; similarity is Jaccard over sorted sketches, partitioned by tool. Cache entries are invalidated by bumping `shard_gen` on ingest rather than scanning.
+
+Denies that emit shards or session-risk blocks are not served from a stale generation. Session, behavior, and IFC maps are bounded with eviction.
 
 ## 4. Crate map
 
@@ -115,8 +117,8 @@ See [ADR-0003](ADR/0003-multi-tenant-control-plane.md).
 ## 7. Observability
 
 - **MetricsRegistry** counters/gauges/histograms  
-- Prometheus text at `GET /metrics`  
-- Key series: `palisad_invocations_total`, `palisad_decisions_total`, `palisad_evaluate_ms`, `palisad_budget_blocks_total`, `palisad_shards_ingested_total`
+- Prometheus text at `GET /metrics` (API) and `GET /metrics` on the agent  
+- Key series: `palisad_invocations_total`, `palisad_decisions_total`, `palisad_evaluate_us_sum`, `palisad_cache_hits_total`, `palisad_shard_blocks_total`, `palisad_budget_blocks_total`, `palisad_shards_ingested_total`
 
 ## 8. Scalability roadmap
 
@@ -136,7 +138,7 @@ See [ADR-0003](ADR/0003-multi-tenant-control-plane.md).
 | Control plane down | Agent uses last policy + local shards |
 | Mesh down | Local detection continues; publish retries best-effort |
 | Detector panic | Isolate in future worker; today fail closed on explicit gates |
-| Cache stampede | Acceptable; bounded map with eviction |
+| Cache stampede | Bounded LRU (8k) with generation invalidation |
 
 ## 10. Sequence — blocked exfiltration
 

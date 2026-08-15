@@ -1,5 +1,5 @@
 use axum::{
-    extract::{FromRequestParts, State},
+    extract::{DefaultBodyLimit, FromRequestParts, State},
     http::{request::Parts, StatusCode},
     routing::{get, post},
     Json, Router,
@@ -36,10 +36,7 @@ impl FromRequestParts<Arc<AppState>> for Authz {
             .headers
             .get(axum::http::header::AUTHORIZATION)
             .and_then(|v| v.to_str().ok());
-        let xkey = parts
-            .headers
-            .get("x-api-key")
-            .and_then(|v| v.to_str().ok());
+        let xkey = parts.headers.get("x-api-key").and_then(|v| v.to_str().ok());
         if let Some(token) = extract_bearer(bearer, xkey) {
             return match state.store.lookup_api_key(&token) {
                 Ok(Some(rec)) => Ok(Authz(Identity {
@@ -72,13 +69,18 @@ impl FromRequestParts<Arc<AppState>> for Authz {
 }
 
 fn forbidden() -> (StatusCode, Json<Value>) {
-    (StatusCode::FORBIDDEN, Json(json!({"error": "insufficient_scope"})))
+    (
+        StatusCode::FORBIDDEN,
+        Json(json!({"error": "insufficient_scope"})),
+    )
 }
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt()
-        .with_env_filter(std::env::var("RUST_LOG").unwrap_or_else(|_| "palisad_api=info,info".into()))
+        .with_env_filter(
+            std::env::var("RUST_LOG").unwrap_or_else(|_| "palisad_api=info,info".into()),
+        )
         .init();
 
     let dir = data_dir();
@@ -133,6 +135,7 @@ async fn main() -> anyhow::Result<()> {
         .route("/api/v1/fleet/summary", get(fleet_summary))
         .route("/v1/approvals", get(list_approvals).post(create_approval))
         .route("/v1/shards", get(list_shards).post(ingest_shard))
+        .layer(DefaultBodyLimit::max(256 * 1024))
         .layer(cors_layer())
         .with_state(state);
 
@@ -371,11 +374,17 @@ async fn ingest_shard(
 }
 
 async fn metrics(State(state): State<Arc<AppState>>) -> String {
-    let tenants = state.store.list_tenants().map(|t| t.len()).unwrap_or(0);
-    let agents = state.store.list_fleet(None).map(|a| a.len()).unwrap_or(0);
-    let shards = state.store.list_shards(None).map(|s| s.len()).unwrap_or(0);
+    let tenants = state.store.count_tenants().unwrap_or(0);
+    let agents = state.store.count_fleet().unwrap_or(0);
+    let shards = state.store.count_shards().unwrap_or(0);
     format!(
-        "# HELP palisad_tenants Tenant count\n# TYPE palisad_tenants gauge\npalisad_tenants {tenants}\n# TYPE palisad_fleet_agents gauge\npalisad_fleet_agents {agents}\n# TYPE palisad_shards gauge\npalisad_shards {shards}\n"
+        "# HELP palisad_tenants Tenant count\n\
+         # TYPE palisad_tenants gauge\n\
+         palisad_tenants {tenants}\n\
+         # TYPE palisad_fleet_agents gauge\n\
+         palisad_fleet_agents {agents}\n\
+         # TYPE palisad_shards gauge\n\
+         palisad_shards {shards}\n"
     )
 }
 

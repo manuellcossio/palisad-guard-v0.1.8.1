@@ -17,3 +17,10 @@ class GuardBlockedError(Exception):
         self.matched_rules = matched_rules or []
         self.matched_shards = matched_shards or []
         super().__init__(f"Blocked [{severity}] {tool}: {reason}")
+
+
+class GuardUnavailableError(GuardBlockedError):
+    """Raised when the runtime agent cannot be reached (fail-closed)."""
+
+    def __init__(self, tool: str, reason: str):
+        super().__init__(tool=tool, reason=reason, severity="critical")

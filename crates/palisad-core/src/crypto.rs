@@ -6,8 +6,10 @@ use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
+
+#[cfg(unix)]
+use std::os::unix::fs::OpenOptionsExt;
 use thiserror::Error;
 
 #[derive(Debug, Error)]
@@ -58,7 +60,10 @@ impl SigningIdentity {
         self.signing.verifying_key()
     }
 
-    pub fn sign<T: Serialize + Clone>(&self, payload: &T) -> Result<SignedEnvelope<T>, CryptoError> {
+    pub fn sign<T: Serialize + Clone>(
+        &self,
+        payload: &T,
+    ) -> Result<SignedEnvelope<T>, CryptoError> {
         let signed_at = Utc::now();
         let payload_json = serde_json::to_vec(payload)?;
         let msg = envelope_message(&self.key_id, &signed_at.to_rfc3339(), &payload_json);
@@ -76,17 +81,25 @@ impl SigningIdentity {
         fs::create_dir_all(dir)?;
         let priv_path = dir.join("ed25519.key");
         let pub_path = dir.join("ed25519.pub");
-        match OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&priv_path)
-        {
+        let opened = {
+            let mut opts = OpenOptions::new();
+            opts.write(true).create_new(true);
+            #[cfg(unix)]
+            {
+                opts.mode(0o600);
+            }
+            opts.open(&priv_path)
+        };
+        match opened {
             Ok(mut f) => {
                 let id = Self::generate();
                 f.write_all(&id.signing.to_bytes())?;
                 f.sync_all()?;
-                atomic_write_mode(&pub_path, format!("{}\n{}", id.key_id, id.verifying_hex()).as_bytes(), 0o644)?;
+                atomic_write_mode(
+                    &pub_path,
+                    format!("{}\n{}", id.key_id, id.verifying_hex()).as_bytes(),
+                    0o644,
+                )?;
                 Ok(id)
             }
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Self::load(&priv_path),
@@ -109,7 +122,9 @@ impl SigningIdentity {
     }
 }
 
-pub fn load_trusted_keys(keys_dir: impl AsRef<Path>) -> Result<HashMap<String, VerifyingKey>, CryptoError> {
+pub fn load_trusted_keys(
+    keys_dir: impl AsRef<Path>,
+) -> Result<HashMap<String, VerifyingKey>, CryptoError> {
     let mut out = HashMap::new();
     let dir = keys_dir.as_ref();
     if !dir.exists() {
@@ -141,7 +156,8 @@ pub fn verify_envelope<T: Serialize + DeserializeOwned>(
     let msg = envelope_message(&env.key_id, &env.signed_at.to_rfc3339(), &payload_json);
     let sig_bytes = hex::decode(&env.signature).map_err(|_| CryptoError::BadSignature)?;
     let sig = Signature::from_slice(&sig_bytes).map_err(|_| CryptoError::BadSignature)?;
-    vk.verify(&msg, &sig).map_err(|_| CryptoError::BadSignature)?;
+    vk.verify(&msg, &sig)
+        .map_err(|_| CryptoError::BadSignature)?;
     Ok(())
 }
 
@@ -164,15 +180,20 @@ fn envelope_message(key_id: &str, signed_at: &str, payload_json: &[u8]) -> Vec<u
     msg
 }
 
-fn atomic_write_mode(path: &Path, data: &[u8], mode: u32) -> std::io::Result<()> {
+fn atomic_write_mode(
+    path: &Path,
+    data: &[u8],
+    #[allow(unused_variables)] mode: u32,
+) -> std::io::Result<()> {
     let tmp = path.with_extension("tmp");
     {
-        let mut f = OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .mode(mode)
-            .open(&tmp)?;
+        let mut opts = OpenOptions::new();
+        opts.write(true).create(true).truncate(true);
+        #[cfg(unix)]
+        {
+            opts.mode(mode);
+        }
+        let mut f = opts.open(&tmp)?;
         f.write_all(data)?;
         f.sync_all()?;
     }

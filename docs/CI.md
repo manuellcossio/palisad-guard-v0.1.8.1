@@ -1,31 +1,8 @@
 # GitHub Actions (v0.2.0)
 
-Copy this file to `.github/workflows/ci.yml` after authorizing the `workflow` OAuth scope (`gh auth refresh -s workflow`).
+CI lives in [`.github/workflows/ci.yml`](../.github/workflows/ci.yml):
 
-```yaml
-name: ci
+- `rust` — `cargo fmt`, clippy (`-D warnings`), `cargo test --workspace --locked`, release build
+- `e2e` — `bash scripts/e2e.sh` against the local stack
 
-on:
-  push:
-    branches: [master, main]
-  pull_request:
-
-jobs:
-  rust:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - name: Unit + integration + red-team corpus
-        run: cargo test --workspace --locked
-      - name: Release build
-        run: cargo build --workspace --release --locked
-
-  e2e:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - name: End-to-end stack
-        run: bash scripts/e2e.sh
-```
+If the first push of a workflow file is rejected, grant the `workflow` OAuth scope (`gh auth refresh -s workflow`) and push again.

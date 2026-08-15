@@ -62,7 +62,7 @@ impl Identity {
     }
 
     pub fn is_admin(&self) -> bool {
-        self.scopes.iter().any(|s| *s == Scope::Admin)
+        self.scopes.contains(&Scope::Admin)
     }
 
     /// Tenant filter: admin sees all (`None`), others only their tenant.
@@ -88,7 +88,10 @@ pub fn require_auth_enabled() -> bool {
 pub fn extract_bearer(header: Option<&str>, x_api_key: Option<&str>) -> Option<String> {
     if let Some(h) = header {
         let h = h.trim();
-        if let Some(rest) = h.strip_prefix("Bearer ").or_else(|| h.strip_prefix("bearer ")) {
+        if let Some(rest) = h
+            .strip_prefix("Bearer ")
+            .or_else(|| h.strip_prefix("bearer "))
+        {
             let t = rest.trim();
             if !t.is_empty() {
                 return Some(t.to_string());

@@ -38,6 +38,7 @@ On first API boot a bootstrap **admin** key is printed and written to `$PALISAD_
 curl -s localhost:8080/health
 curl -s localhost:8081/health
 curl -s localhost:9090/v1/health
+curl -s localhost:9090/metrics
 curl -s localhost:8080/metrics
 curl -s localhost:8080/api/v1/fleet/summary
 ```

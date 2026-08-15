@@ -47,12 +47,10 @@ impl EmergencyControl {
     pub fn allows(&self, tool: &str) -> bool {
         match self.mode {
             LockdownMode::Normal => true,
-            LockdownMode::Elevated => {
-                !matches!(
-                    tool,
-                    "shell.execute" | "http.post" | "mcp.connect" | "file.write"
-                )
-            }
+            LockdownMode::Elevated => !matches!(
+                tool,
+                "shell.execute" | "http.post" | "mcp.connect" | "file.write"
+            ),
             LockdownMode::Lockdown => matches!(tool, "file.read" | "http.get"),
         }
     }

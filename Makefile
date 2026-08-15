@@ -1,4 +1,4 @@
-.PHONY: install build release dev test e2e loadtest agent clean example
+.PHONY: install build release dev test e2e loadtest agent clean example lint fmt
 
 CARGO ?= cargo
 POLICY ?= $(CURDIR)/policies/default/agent-security.yaml
@@ -13,6 +13,12 @@ build:
 
 release:
 	$(CARGO) build --workspace --release
+
+fmt:
+	$(CARGO) fmt --all
+
+lint:
+	$(CARGO) clippy --workspace --all-targets -- -D warnings
 
 dev: build
 	@mkdir -p data

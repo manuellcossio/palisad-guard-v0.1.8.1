@@ -13,7 +13,7 @@ It evaluates every tool invocation, MCP connection, and multi-step trajectory be
 | Decision history | [ADR/](ADR/) |
 | Competitive / market context | [ANALYSIS.md](ANALYSIS.md) |
 | Timeline | [ROADMAP.md](ROADMAP.md) |
-| CI template | [CI.md](CI.md) |
+| CI | [CI.md](CI.md) |
 
 ## System at a glance
 

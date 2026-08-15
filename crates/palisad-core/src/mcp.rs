@@ -53,7 +53,9 @@ impl McpGateway {
                     layer: DetectionLayer::Policy,
                     severity: Severity::High,
                     risk_points: 60,
-                    description: format!("MCP server \"{server}\" is not in the enterprise allowlist"),
+                    description: format!(
+                        "MCP server \"{server}\" is not in the enterprise allowlist"
+                    ),
                 }],
                 severity: Severity::High,
             };

@@ -2,8 +2,8 @@ use palisad_core::auth::{any_implies, Scope};
 use palisad_core::crypto::{verify_envelope, SigningIdentity};
 use palisad_core::store::GuardStore;
 use palisad_core::{
-    load_policy_from_file, DetectionCascade, ShardSource, ShardType, Severity, ThreatShard,
-    ToolInvocation,
+    compile_from_file, load_policy_from_file, DetectionCascade, Severity, ShardSource, ShardType,
+    ThreatShard, ToolInvocation,
 };
 use serde::Deserialize;
 use serde_json::Value;
@@ -40,10 +40,10 @@ fn sqlite_survives_reopen() {
     {
         let store = GuardStore::open(&db).unwrap();
         store.ensure_tenant("tenant-a", "A").unwrap();
+        store.create_api_key("tenant-a", &[Scope::Admin]).unwrap();
         store
-            .create_api_key("tenant-a", &[Scope::Admin])
+            .upsert_shard(Some("tenant-a"), &dummy_shard("persist-1"))
             .unwrap();
-        store.upsert_shard(Some("tenant-a"), &dummy_shard("persist-1")).unwrap();
     }
     let store = GuardStore::open(&db).unwrap();
     assert_eq!(store.list_tenants().unwrap().len(), 1);
@@ -56,8 +56,12 @@ fn tenant_isolation_on_shards() {
     let store = GuardStore::open(tmp("iso").join("g.db")).unwrap();
     store.ensure_tenant("ta", "A").unwrap();
     store.ensure_tenant("tb", "B").unwrap();
-    store.upsert_shard(Some("ta"), &dummy_shard("only-a")).unwrap();
-    store.upsert_shard(Some("tb"), &dummy_shard("only-b")).unwrap();
+    store
+        .upsert_shard(Some("ta"), &dummy_shard("only-a"))
+        .unwrap();
+    store
+        .upsert_shard(Some("tb"), &dummy_shard("only-b"))
+        .unwrap();
     store.upsert_shard(None, &dummy_shard("global")).unwrap();
 
     let a = store.list_shards(Some("ta")).unwrap();
@@ -71,7 +75,9 @@ fn tenant_isolation_on_shards() {
 fn api_key_hash_lookup() {
     let store = GuardStore::open(tmp("keysdb").join("g.db")).unwrap();
     store.ensure_tenant("t1", "T").unwrap();
-    let (_, plaintext) = store.create_api_key("t1", &[Scope::Read, Scope::Write]).unwrap();
+    let (_, plaintext) = store
+        .create_api_key("t1", &[Scope::Read, Scope::Write])
+        .unwrap();
     assert!(store.lookup_api_key(&plaintext).unwrap().is_some());
     assert!(store.lookup_api_key("pgk_wrong").unwrap().is_none());
 }
@@ -102,6 +108,12 @@ fn redteam_corpus_default_policy() {
             .unwrap(),
     )
     .expect("default policy");
+    compile_from_file(
+        root.join("policies/default/agent-security.yaml")
+            .to_str()
+            .unwrap(),
+    )
+    .expect("default policy compiles");
     let corpus_path = root.join("testdata/redteam/corpus.json");
     let raw = std::fs::read_to_string(&corpus_path).expect("corpus");
     let cases: Vec<CorpusCase> = serde_json::from_str(&raw).unwrap();
@@ -124,6 +136,17 @@ fn redteam_corpus_default_policy() {
             case.name, r.allowed, r.reason
         );
     }
+}
+
+#[test]
+fn default_policy_compiles_all_regexes() {
+    let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    compile_from_file(
+        root.join("policies/default/agent-security.yaml")
+            .to_str()
+            .unwrap(),
+    )
+    .expect("default policy compiles");
 }
 
 #[derive(Deserialize)]

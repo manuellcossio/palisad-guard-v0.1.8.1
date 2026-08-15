@@ -1,10 +1,12 @@
 use crate::types::{Severity, ToolInvocation};
 use regex::Regex;
 use std::collections::HashMap;
+use std::sync::OnceLock;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const WINDOW_MS: u128 = 30_000;
 const MAX_EVENTS: usize = 128;
+const MAX_SESSIONS: usize = 8_192;
 
 #[derive(Debug, Clone)]
 pub struct BehaviorAlert {
@@ -23,26 +25,24 @@ struct TimedEvent {
     args_summary: String,
 }
 
-pub struct BehaviorMonitor {
-    sessions: HashMap<String, Vec<TimedEvent>>,
+fn sensitive_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(r"(?i)(\.env|credentials|secrets|passwd|shadow|\.ssh|id_rsa|api[_-]?key)")
+            .expect("static behavior regex")
+    })
 }
 
-impl Default for BehaviorMonitor {
-    fn default() -> Self {
-        Self {
-            sessions: HashMap::new(),
-        }
-    }
+#[derive(Default)]
+pub struct BehaviorMonitor {
+    sessions: HashMap<String, Vec<TimedEvent>>,
 }
 
 impl BehaviorMonitor {
     pub fn observe(&mut self, inv: &ToolInvocation) -> Vec<BehaviorAlert> {
         let now = now_ms();
         let summary = inv.args.to_string().chars().take(200).collect::<String>();
-        let events = self
-            .sessions
-            .entry(inv.session_id.clone())
-            .or_default();
+        let events = self.sessions.entry(inv.session_id.clone()).or_default();
         events.push(TimedEvent {
             at: now,
             tool: inv.tool.clone(),
@@ -58,15 +58,9 @@ impl BehaviorMonitor {
         let mut alerts = Vec::new();
 
         if is_subsequence(&["file.read", "http.post"], &tools) {
-            let sensitive = Regex::new(r"(?i)(\.env|credentials|secrets|passwd|shadow|\.ssh|id_rsa|api[_-]?key)")
-                .ok();
-            let had_sensitive = events.iter().any(|e| {
-                e.tool == "file.read"
-                    && sensitive
-                        .as_ref()
-                        .map(|re| re.is_match(&e.args_summary))
-                        .unwrap_or(false)
-            });
+            let had_sensitive = events
+                .iter()
+                .any(|e| e.tool == "file.read" && sensitive_re().is_match(&e.args_summary));
             alerts.push(BehaviorAlert {
                 code: if had_sensitive {
                     "behavior.exfil_after_secret_read"
@@ -115,7 +109,28 @@ impl BehaviorMonitor {
             });
         }
 
+        self.evict(now);
         alerts
+    }
+
+    fn evict(&mut self, now: u128) {
+        if self.sessions.len() <= MAX_SESSIONS {
+            return;
+        }
+        self.sessions.retain(|_, events| {
+            events
+                .last()
+                .map(|e| now.saturating_sub(e.at) <= WINDOW_MS)
+                .unwrap_or(false)
+        });
+        if self.sessions.len() <= MAX_SESSIONS {
+            return;
+        }
+        let extra = self.sessions.len() - MAX_SESSIONS;
+        let keys: Vec<String> = self.sessions.keys().take(extra).cloned().collect();
+        for k in keys {
+            self.sessions.remove(&k);
+        }
     }
 }
 

@@ -1,5 +1,5 @@
 use axum::{
-    extract::{FromRequestParts, State},
+    extract::{DefaultBodyLimit, FromRequestParts, State},
     http::{request::Parts, StatusCode},
     routing::{get, post},
     Json, Router,
@@ -9,11 +9,14 @@ use palisad_core::crypto::{load_trusted_keys, verify_envelope, SignedEnvelope};
 use palisad_core::{GuardStore, SigningIdentity, ThreatShard};
 use palisad_server::{bind_addr, cors_layer, data_dir, env_first, serve};
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
+use std::time::Duration;
 use tokio::sync::Mutex;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
+const MAX_BODY: usize = 256 * 1024;
+const MAX_SEEN: usize = 50_000;
 
 struct AppState {
     store: GuardStore,
@@ -21,6 +24,8 @@ struct AppState {
     mesh_token_hash: Option<String>,
     require_auth: bool,
     peers: Mutex<Vec<String>>,
+    seen: Mutex<HashSet<String>>,
+    http: reqwest::Client,
 }
 
 struct MeshAuth;
@@ -40,10 +45,7 @@ impl FromRequestParts<Arc<AppState>> for MeshAuth {
             .headers
             .get(axum::http::header::AUTHORIZATION)
             .and_then(|v| v.to_str().ok());
-        let xkey = parts
-            .headers
-            .get("x-api-key")
-            .and_then(|v| v.to_str().ok());
+        let xkey = parts.headers.get("x-api-key").and_then(|v| v.to_str().ok());
         let Some(token) = extract_bearer(bearer, xkey) else {
             return Err((
                 StatusCode::UNAUTHORIZED,
@@ -102,12 +104,18 @@ async fn main() -> anyhow::Result<()> {
         .unwrap_or(8081);
     let addr = bind_addr("0.0.0.0", port);
 
+    let http = reqwest::Client::builder()
+        .timeout(Duration::from_millis(800))
+        .build()?;
+
     let state = Arc::new(AppState {
         store,
         trusted,
         mesh_token_hash: mesh_token,
         require_auth: require_auth_enabled(),
         peers: Mutex::new(peers),
+        seen: Mutex::new(HashSet::new()),
+        http,
     });
 
     let app = Router::new()
@@ -115,6 +123,7 @@ async fn main() -> anyhow::Result<()> {
         .route("/v1/gossip", post(gossip))
         .route("/v1/shards", get(list_shards))
         .route("/v1/peers", get(list_peers).post(add_peer))
+        .layer(DefaultBodyLimit::max(MAX_BODY))
         .layer(cors_layer())
         .with_state(state);
 
@@ -156,40 +165,64 @@ async fn gossip(
         ));
     }
     let shard = envelope.payload;
-    state
-        .store
-        .upsert_shard(None, &shard)
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": e.to_string()}))))?;
+
+    {
+        let mut seen = state.seen.lock().await;
+        if !seen.insert(shard.id.clone()) {
+            return Ok(Json(json!({
+                "ok": true,
+                "id": shard.id,
+                "verified": true,
+                "duplicate": true,
+            })));
+        }
+        if seen.len() > MAX_SEEN {
+            seen.clear();
+            seen.insert(shard.id.clone());
+        }
+    }
+
+    state.store.upsert_shard(None, &shard).map_err(|e| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({"error": e.to_string()})),
+        )
+    })?;
 
     let peers = state.peers.lock().await.clone();
-    let client = reqwest::Client::new();
+    let token = env_first(&["PALISAD_MESH_TOKEN", "GUARD_MESH_TOKEN"], "");
     for peer in peers {
-        let mut req = client
-            .post(format!("{peer}/v1/gossip"))
-            .json(&SignedEnvelope {
-                payload: shard.clone(),
-                key_id: envelope.key_id.clone(),
-                signature: envelope.signature.clone(),
-                signed_at: envelope.signed_at,
-            });
-        if let Ok(token) = std::env::var("PALISAD_MESH_TOKEN") {
+        let client = state.http.clone();
+        let env = SignedEnvelope {
+            payload: shard.clone(),
+            key_id: envelope.key_id.clone(),
+            signature: envelope.signature.clone(),
+            signed_at: envelope.signed_at,
+        };
+        let token = token.clone();
+        tokio::spawn(async move {
+            let mut req = client.post(format!("{peer}/v1/gossip")).json(&env);
             if !token.is_empty() {
                 req = req.bearer_auth(&token);
             }
-        }
-        let _ = req.send().await;
+            let _ = req.send().await;
+        });
     }
-    Ok(Json(json!({ "ok": true, "id": shard.id, "verified": true })))
+    Ok(Json(
+        json!({ "ok": true, "id": shard.id, "verified": true }),
+    ))
 }
 
 async fn list_shards(
     State(state): State<Arc<AppState>>,
     MeshAuth: MeshAuth,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let shards = state
-        .store
-        .list_shards(None)
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": e.to_string()}))))?;
+    let shards = state.store.list_shards(None).map_err(|e| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({"error": e.to_string()})),
+        )
+    })?;
     Ok(Json(json!({ "shards": shards })))
 }
 
@@ -207,10 +240,15 @@ async fn add_peer(
     MeshAuth: MeshAuth,
     Json(body): Json<AddPeer>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    state
-        .store
-        .add_peer(&body.url)
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": e.to_string()}))))?;
-    state.peers.lock().await.push(body.url.clone());
+    state.store.add_peer(&body.url).map_err(|e| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({"error": e.to_string()})),
+        )
+    })?;
+    let mut peers = state.peers.lock().await;
+    if !peers.contains(&body.url) {
+        peers.push(body.url.clone());
+    }
     Ok(Json(json!({ "ok": true, "url": body.url })))
 }

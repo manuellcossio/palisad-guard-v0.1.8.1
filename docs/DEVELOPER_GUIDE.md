@@ -14,6 +14,7 @@ pip install -e packages/sdk-python
 from palisad_guard import GuardClient, GuardBlockedError, guarded
 
 client = GuardClient("http://localhost:9090", session_id="job-42")
+# Default: timeout 2s, fail-closed — unreachable agent blocks the tool.
 
 @guarded(client, tool_name="shell.execute")
 def run(command: str) -> str:
@@ -47,6 +48,7 @@ Tips:
 - Prefer narrow `allow` rules for known-good tools.
 - Use `shard_on_match: true` on high-confidence denies to feed GuardMesh.
 - Keep patterns specific — overbroad regexes create FP storms.
+- Invalid regexes fail at **policy load**, not at evaluate time.
 - Version bumps (`version: field`) invalidate agent caches.
 
 ## Extending detection

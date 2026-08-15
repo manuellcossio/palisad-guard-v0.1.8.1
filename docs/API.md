@@ -64,7 +64,8 @@ Default bind: `127.0.0.1` (localhost sidecar). Persist: `$PALISAD_DATA_DIR/agent
 | Method | Path | Description |
 |--------|------|-------------|
 | GET | `/health` `/v1/health` | Liveness |
-| GET | `/v1/ready` | Ready + lockdown + audit tip |
+| GET | `/metrics` | Prometheus counters/gauges for the evaluate path |
+| GET | `/v1/ready` | Ready + lockdown + audit tip + stats |
 | POST | `/v1/invoke` | Evaluate tool invocation (403 if denied) |
 | POST | `/v1/inspect-result` | Scan tool output (403 if blocked) |
 | POST | `/v1/lockdown` | `{ mode: normal\|elevated\|lockdown, reason? }` |

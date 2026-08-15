@@ -1,5 +1,5 @@
 use axum::{
-    extract::State,
+    extract::{DefaultBodyLimit, State},
     http::StatusCode,
     routing::{get, post},
     Json, Router,
@@ -13,14 +13,17 @@ use palisad_server::{bind_addr, cors_layer, data_dir, env_first, serve};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::sync::Arc;
+use std::time::Duration;
 use tokio::sync::Mutex;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
+const MAX_BODY: usize = 256 * 1024;
 
 struct AppState {
     cascade: Mutex<DetectionCascade>,
     store: GuardStore,
     signing: SigningIdentity,
+    http: reqwest::Client,
     mesh_url: Option<String>,
     mesh_token: Option<String>,
     tenant_id: String,
@@ -46,7 +49,8 @@ async fn main() -> anyhow::Result<()> {
     );
     let policy = load_policy_from_file(&policy_path)
         .unwrap_or_else(|e| panic!("failed to load policy {policy_path}: {e}"));
-    let mut cascade = DetectionCascade::new(policy);
+    let mut cascade = DetectionCascade::try_new(policy)
+        .unwrap_or_else(|e| panic!("failed to compile policy {policy_path}: {e}"));
     cascade.register_mcp(McpServerRecord {
         name: "filesystem".into(),
         pinned_hash: None,
@@ -79,10 +83,15 @@ async fn main() -> anyhow::Result<()> {
         .unwrap_or(9090);
     let addr = bind_addr("127.0.0.1", port);
 
+    let http = reqwest::Client::builder()
+        .timeout(Duration::from_millis(800))
+        .build()?;
+
     let state = Arc::new(AppState {
         cascade: Mutex::new(cascade),
         store,
         signing,
+        http,
         mesh_url,
         mesh_token,
         tenant_id,
@@ -91,6 +100,7 @@ async fn main() -> anyhow::Result<()> {
 
     let app = Router::new()
         .route("/health", get(health))
+        .route("/metrics", get(metrics))
         .route("/v1/health", get(health))
         .route("/v1/ready", get(ready))
         .route("/v1/invoke", post(invoke))
@@ -99,6 +109,7 @@ async fn main() -> anyhow::Result<()> {
         .route("/v1/audit", get(audit))
         .route("/v1/audit/verify", get(audit_verify))
         .route("/v1/shards", get(shards))
+        .layer(DefaultBodyLimit::max(MAX_BODY))
         .layer(cors_layer())
         .with_state(state);
 
@@ -111,6 +122,11 @@ async fn health() -> Json<Value> {
     Json(json!({ "status": "ok", "service": "palisad-agent", "version": VERSION }))
 }
 
+async fn metrics(State(state): State<Arc<AppState>>) -> String {
+    let cascade = state.cascade.lock().await;
+    cascade.prometheus()
+}
+
 async fn ready(State(state): State<Arc<AppState>>) -> Json<Value> {
     let cascade = state.cascade.lock().await;
     Json(json!({
@@ -121,6 +137,8 @@ async fn ready(State(state): State<Arc<AppState>>) -> Json<Value> {
         "lockdown": cascade.lockdown_state(),
         "audit_tip": cascade.audit_tip(),
         "persist": true,
+        "shards": cascade.shard_count(),
+        "stats": cascade.stats(),
     }))
 }
 
@@ -128,30 +146,54 @@ async fn invoke(
     State(state): State<Arc<AppState>>,
     Json(inv): Json<ToolInvocation>,
 ) -> (StatusCode, Json<Value>) {
-    let mut cascade = state.cascade.lock().await;
-    let result = cascade.evaluate(inv);
-    if let Some(rec) = cascade.last_audit_record() {
-        let _ = state.store.append_audit(Some(&state.tenant_id), &rec);
-    }
-    if let Some(shard) = &result.new_shard {
-        let _ = state.store.upsert_shard(Some(&state.tenant_id), shard);
-        if let Some(url) = &state.mesh_url {
-            if let Ok(envelope) = state.signing.sign(shard) {
-                let client = reqwest::Client::new();
-                let mut req = client.post(format!("{url}/v1/gossip")).json(&envelope);
-                if let Some(token) = &state.mesh_token {
-                    req = req.bearer_auth(token);
-                }
-                let _ = req.send().await;
-            }
+    let (result, last_audit, gossip) = {
+        let mut cascade = state.cascade.lock().await;
+        let result = cascade.evaluate(inv);
+        let last_audit = cascade.last_audit_record();
+        let gossip = match (&result.new_shard, &state.mesh_url) {
+            (Some(shard), Some(url)) => state
+                .signing
+                .sign(shard)
+                .ok()
+                .map(|envelope| (url.clone(), envelope)),
+            _ => None,
+        };
+        (result, last_audit, gossip)
+    };
+
+    if let Some(rec) = last_audit {
+        if let Err(e) = state.store.append_audit(Some(&state.tenant_id), &rec) {
+            tracing::error!("audit persist failed: {e}");
         }
     }
+    if let Some(shard) = &result.new_shard {
+        if let Err(e) = state.store.upsert_shard(Some(&state.tenant_id), shard) {
+            tracing::error!("shard persist failed: {e}");
+        }
+    }
+    if let Some((url, envelope)) = gossip {
+        let client = state.http.clone();
+        let token = state.mesh_token.clone();
+        tokio::spawn(async move {
+            let mut req = client.post(format!("{url}/v1/gossip")).json(&envelope);
+            if let Some(token) = token {
+                req = req.bearer_auth(token);
+            }
+            if let Err(e) = req.send().await {
+                tracing::warn!("mesh gossip failed: {e}");
+            }
+        });
+    }
+
     let status = if result.allowed {
         StatusCode::OK
     } else {
         StatusCode::FORBIDDEN
     };
-    (status, Json(serde_json::to_value(result).unwrap_or(json!({}))))
+    (
+        status,
+        Json(serde_json::to_value(result).unwrap_or(json!({}))),
+    )
 }
 
 #[derive(Deserialize)]

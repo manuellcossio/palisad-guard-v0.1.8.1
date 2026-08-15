@@ -20,6 +20,8 @@
 - [x] API key scopes + `PALISAD_REQUIRE_AUTH`
 - [x] Multi-tenant isolation
 - [x] CI + red-team corpus + load test
+- [x] Compiled policies (regex-at-load) + indexed shards + LRU verdict cache
+- [x] Fail-closed Python SDK + Prometheus on the agent hot path
 
 **Success criteria**: Block a malicious tool invocation end-to-end in < 50ms on native binaries.
 

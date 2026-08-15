@@ -80,11 +80,12 @@ make loadtest   # p50/p99 vs local agent
 - [x] Information-flow (IFC) taint on secret → network
 - [x] Human approval queue
 - [x] Multi-tenant control plane + hashed API keys
-- [x] Prometheus metrics
+- [x] Prometheus metrics (agent + API)
 - [x] Hash-chained audit log
 - [x] Emergency lockdown
-- [x] Python SDK v0.2.0 (HTTP client)
+- [x] Python SDK (fail-closed HTTP client)
 - [x] SQLite WAL persistence + Ed25519 GuardMesh + scoped API keys
+- [x] Compiled policy engine, O(1) shard lookup, generation-stamped LRU cache
 
 ## Docs
 
@@ -97,7 +98,7 @@ make loadtest   # p50/p99 vs local agent
 | [docs/API.md](docs/API.md) | API reference |
 | [docs/OPERATIONS.md](docs/OPERATIONS.md) | Runbook |
 | [docs/DEVELOPER_GUIDE.md](docs/DEVELOPER_GUIDE.md) | Integration |
-| [docs/CI.md](docs/CI.md) | GitHub Actions template |
+| [docs/CI.md](docs/CI.md) | GitHub Actions |
 
 ## License
 

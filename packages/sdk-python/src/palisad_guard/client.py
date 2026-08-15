@@ -5,7 +5,7 @@ from typing import Any
 
 import httpx
 
-from palisad_guard.exceptions import GuardBlockedError
+from palisad_guard.exceptions import GuardBlockedError, GuardUnavailableError
 
 
 @dataclass
@@ -18,6 +18,10 @@ class GuardResult:
     matched_rules: list[str] = field(default_factory=list)
     matched_shards: list[str] = field(default_factory=list)
     new_shard: dict[str, Any] | None = None
+    from_cache: bool = False
+    elapsed_ms: float = 0.0
+    layers_hit: list[str] = field(default_factory=list)
+    evidence: list[dict[str, Any]] = field(default_factory=list)
 
     @property
     def blocked(self) -> bool:
@@ -25,22 +29,31 @@ class GuardResult:
 
 
 class GuardClient:
-    """Client for the Palisad Guard runtime agent."""
+    """HTTP client for the Palisad Guard runtime agent.
+
+    Fail-closed by default: if the agent is unreachable, the SDK raises
+    ``GuardUnavailableError`` (a ``GuardBlockedError``) so the tool does not run.
+    """
 
     def __init__(
         self,
         agent_url: str = "http://localhost:9090",
         session_id: str = "default",
         agent_id: str | None = None,
-        timeout: float = 10.0,
+        timeout: float = 2.0,
         raise_on_block: bool = True,
+        fail_closed: bool = True,
     ):
         self.agent_url = agent_url.rstrip("/")
         self.session_id = session_id
         self.agent_id = agent_id
         self.timeout = timeout
         self.raise_on_block = raise_on_block
-        self._client = httpx.Client(timeout=timeout)
+        self.fail_closed = fail_closed
+        self._client = httpx.Client(
+            timeout=httpx.Timeout(timeout, connect=min(timeout, 0.5)),
+            limits=httpx.Limits(max_connections=32, max_keepalive_connections=16),
+        )
 
     def invoke(
         self,
@@ -57,21 +70,35 @@ class GuardClient:
         if self.agent_id:
             payload["agent_id"] = self.agent_id
 
-        response = self._client.post(
-            f"{self.agent_url}/v1/invoke",
-            json=payload,
-        )
+        try:
+            response = self._client.post(
+                f"{self.agent_url}/v1/invoke",
+                json=payload,
+            )
+        except httpx.RequestError as exc:
+            return self._unavailable(tool, f"guard unreachable: {exc}")
 
-        data = response.json()
+        if response.status_code not in (200, 403):
+            return self._unavailable(tool, f"guard http {response.status_code}")
+
+        try:
+            data = response.json()
+        except ValueError:
+            return self._unavailable(tool, "guard returned non-json")
+
         result = GuardResult(
-            allowed=data.get("allowed", False),
+            allowed=bool(data.get("allowed", False)),
             action=data.get("action", "deny"),
             reason=data.get("reason", ""),
-            risk_score=data.get("risk_score", 0.0),
+            risk_score=float(data.get("risk_score", 0.0) or 0.0),
             severity=data.get("severity", "low"),
-            matched_rules=data.get("matched_rules", []),
-            matched_shards=data.get("matched_shards", []),
+            matched_rules=data.get("matched_rules") or [],
+            matched_shards=data.get("matched_shards") or [],
             new_shard=data.get("new_shard"),
+            from_cache=bool(data.get("from_cache", False)),
+            elapsed_ms=float(data.get("elapsed_ms", 0) or 0),
+            layers_hit=data.get("layers_hit") or [],
+            evidence=data.get("evidence") or [],
         )
 
         if self.raise_on_block and result.blocked:
@@ -105,3 +132,11 @@ class GuardClient:
 
     def __exit__(self, *args: Any) -> None:
         self.close()
+
+    def _unavailable(self, tool: str, reason: str) -> GuardResult:
+        if self.fail_closed:
+            err = GuardUnavailableError(tool=tool, reason=reason)
+            if self.raise_on_block:
+                raise err
+            return GuardResult(allowed=False, action="deny", reason=reason, severity="critical")
+        raise GuardUnavailableError(tool=tool, reason=reason)
