@@ -1,4 +1,4 @@
-# Palisad Guard v0.2.0
+# Palisad Guard v0.1.8.1
 
 **Runtime security for AI agents** — enterprise-grade, adaptive, distributed.
 
