@@ -4,9 +4,7 @@
 
 Palisad Guard is the control plane and data-plane agent that mediates every tool call, MCP connection, and multi-step trajectory before execution. Threat intelligence propagates across the fleet through **GuardMesh** in seconds.
 
-The product is a **Rust workspace**. Detection, agent, API, and mesh run as compiled binaries — not a TypeScript service. State persists in SQLite; GuardMesh gossip is Ed25519-signed; the control plane is multi-tenant with scoped API keys.
-
-📚 **Documentation hub:** [docs/INDEX.md](docs/INDEX.md)
+**Documentation hub:** [docs/INDEX.md](docs/INDEX.md)
 
 ## Why
 
